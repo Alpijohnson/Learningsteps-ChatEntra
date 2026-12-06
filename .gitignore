@@ -1,0 +1,15 @@
+# Secrets
+.env
+*.env
+!.env.example
+*.pem
+*.key
+kubeconfig
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+# Echte Tenant-Daten
+reports/raw/
+*.tenantdata.json
