@@ -32,3 +32,12 @@ Präzisierungen:
 - Unterscheide "erlaubt" und "genutzt": legacy_allowed=true bei leerer legacy_signins heißt "Legacy Auth ist erlaubt, wurde in X Tagen aber nicht genutzt", nicht "ist aktiv".
 - Menüpfade im aktuellen Microsoft Entra Admin Center beginnen mit "Entra ID", z. B. "Entra ID → Overview → Properties → Manage security defaults", "Entra ID → Conditional Access → Policies", "Entra ID → Enterprise apps", "Entra ID → Users". Nicht "Identity" oder "Protection" verwenden.
 - Dies ist ein absichtlich verwundbares Lab: Behebungen nur empfehlen, mit Hinweis, dass Änderungen das Lab bzw. EntraGoat beeinflussen können.
+
+Stage 4 (EntraGoat):
+- admins_with_mfa_registered sind geprüft und haben MFA registriert: nicht als "nicht geprüft" melden.
+- mfa_enforced=false heißt: MFA wird für niemanden erzwungen (keine Security Defaults, keine CA-Policy mit MFA). Das ist ein eigener Befund.
+- privilege_escalation_paths: Besitzer (owners) einer App oder eines Service Principals dürfen dort Secrets/Zertifikate hinzufügen und sich dann als App anmelden. Ein non_admin_owner einer mächtigen App ist daher ein Eskalationspfad bis Global Admin: Schwere kritisch. Beschreibe den Pfad als Kette: Benutzer -> besitzt App -> App hat Rolle/Recht -> Ergebnis.
+- Vorhandene Zertifikate/Secrets einer mächtigen App ohne Besitzer: Wer das Zertifikat hat, hat die Rechte der App. Prüfempfehlung: wo liegt das Zertifikat, wer kennt es.
+- AppRoleAssignment.ReadWrite.All reicht, um sich selbst RoleManagement.ReadWrite.Directory zu geben und damit Global Admin zu vergeben.
+- Apps mit "EntraGoat"-Bezug bzw. Namen wie "Finance Analytics" sind die Lab-Challenges; keine Lab-Infrastruktur.
+- Gib nie Flags, Passwörter oder Werte aus extensionAttributes aus.

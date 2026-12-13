@@ -1,4 +1,4 @@
-"""Stage 3: Audit-Checks gegen den Pearson-Lab-Tenant. Nur GET, nur nötige Felder."""
+"""Stage 3+4: Audit-Checks gegen den Pearson-Lab-Tenant. Nur GET, nur nötige Felder."""
 import os, json, requests
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -87,6 +87,15 @@ def check_legacy_auth(days=7):
             "legacy_signins": [{"user": u, "clients": sorted(a)} for u, a in legacy.items()]}
 
 
+def _mfa_enforcement():
+    """Wird MFA überhaupt erzwungen? Security Defaults oder aktive CA-Policy mit Grant 'mfa'."""
+    sd = _get("/policies/identitySecurityDefaultsEnforcementPolicy").get("isEnabled", False)
+    ca = [p["displayName"] for p in _get_all("/identity/conditionalAccess/policies")
+          if p.get("state") == "enabled"
+          and "mfa" in ((p.get("grantControls") or {}).get("builtInControls") or [])]
+    return {"security_defaults": sd, "ca_policies_requiring_mfa": ca, "mfa_enforced": bool(sd or ca)}
+
+
 def check_admins_without_mfa():
     regs = {r["id"]: r for r in _get_all("/reports/authenticationMethods/userRegistrationDetails")}
     elig = {}
@@ -98,10 +107,104 @@ def check_admins_without_mfa():
                  "methods": a.get("methodsRegistered", []),
                  "pim_eligible_roles": elig.get(a["id"], [])}
                 for a in admins if not a.get("isMfaRegistered")]
+    enforcement = _mfa_enforcement()
     return {"check": "admins_without_mfa",
-            "severity": "hoch" if findings else "ok",
+            "severity": "hoch" if findings or not enforcement["mfa_enforced"] else "ok",
             "admins_checked": len(admins),
+            "admins_with_mfa_registered": [a.get("userDisplayName") for a in admins
+                                           if a.get("isMfaRegistered")],
             "pim_eligible_users": len(elig),
+            **enforcement,
+            "findings": findings}
+
+
+@lru_cache
+def _powerful_sps():
+    """SP-ID -> Name + Gründe (Admin-Rolle aktiv/eligible, gefährliche Graph-App-Rechte)."""
+    sps = {}
+    add = lambda i, n, why: sps.setdefault(i, {"name": n, "reasons": []})["reasons"].append(why)
+    for role in _get_all("/directoryRoles"):
+        for m in _get_all(f"/directoryRoles/{role['id']}/members"):
+            if m.get("@odata.type") == "#microsoft.graph.servicePrincipal":
+                add(m["id"], m.get("displayName"), f"Rolle aktiv: {role['displayName']}")
+    for e in eligible():
+        if e["type"] == "servicePrincipal":
+            add(e["principalId"], e["name"], f"Rolle eligible: {e['role']}")
+    graph_sp = _get_all("/servicePrincipals", {"$filter": f"appId eq '{GRAPH_APP_ID}'"})[0]
+    values = {r["id"]: r["value"] for r in graph_sp.get("appRoles", [])}
+    for a in _get_all(f"/servicePrincipals/{graph_sp['id']}/appRoleAssignedTo"):
+        perm = values.get(a["appRoleId"], "")
+        if a.get("principalType") == "ServicePrincipal" and perm in DANGEROUS:
+            add(a["principalId"], a.get("principalDisplayName"), f"Graph-App-Recht: {perm}")
+
+
+
+                # Fix D: Rollen von Apps aus diesem Tenant über memberOf lesen
+    # (/directoryRoles/{id}/members lieferte im Lab keine Service Principals)
+    for app in _get_all("/applications", {"$select": "appId"}):
+        for s in _get_all("/servicePrincipals", {"$filter": f"appId eq '{app['appId']}'",
+                                                 "$select": "id,displayName"}):
+            for m in _get_all(f"/servicePrincipals/{s['id']}/memberOf"):
+                if m.get("@odata.type") == "#microsoft.graph.directoryRole":
+                    why = f"Rolle aktiv: {m['displayName']}"
+                    if why not in sps.get(s["id"], {}).get("reasons", []):
+                        add(s["id"], s["displayName"], why)
+    return sps
+
+
+@lru_cache
+def _admin_user_ids():
+    ids = {e["principalId"] for e in eligible() if e["type"] == "user"}
+    for role in _get_all("/directoryRoles"):
+        for m in _get_all(f"/directoryRoles/{role['id']}/members"):
+            if m.get("@odata.type") == "#microsoft.graph.user":
+                ids.add(m["id"])
+    return ids
+
+
+def _owners(path):
+    try:
+        return [{"id": o["id"], "name": o.get("displayName"), "upn": o.get("userPrincipalName"),
+                 "type": o.get("@odata.type", "").split(".")[-1]}
+                for o in _get_all(path, {"$select": "id,displayName,userPrincipalName"})]
+    except requests.HTTPError:
+        return []  # z. B. App gehört einem fremden Tenant (Microsoft/Lab-Plattform)
+
+
+def _creds(obj):
+    return {"secrets": len(obj.get("passwordCredentials") or []),
+            "certificates": len(obj.get("keyCredentials") or [])}
+
+
+def check_privilege_escalation_paths():
+    """Stage 4: Wer kann die Macht eines Service Principals übernehmen?
+    Besitzer von SP/App dürfen Secrets/Zertifikate hinzufügen -> Anmeldung als App."""
+    admins, findings = _admin_user_ids(), []
+    for sp_id, info in _powerful_sps().items():
+        sp = _get(f"/servicePrincipals/{sp_id}",
+                  {"$select": "appId,passwordCredentials,keyCredentials"})
+        try:
+            app = _get_all("/applications", {"$filter": f"appId eq '{sp['appId']}'",
+                                             "$select": "id,passwordCredentials,keyCredentials"})
+        except requests.HTTPError:
+            app = []
+        owners = _owners(f"/servicePrincipals/{sp_id}/owners")
+        app_creds = {"secrets": 0, "certificates": 0}
+        if app:
+            owners += _owners(f"/applications/{app[0]['id']}/owners")
+            app_creds = _creds(app[0])
+        risky = [{"name": o["name"], "upn": o["upn"], "type": o["type"],
+                  "is_admin": o["id"] in admins} for o in owners]
+        findings.append({"sp": info["name"], "power": info["reasons"],
+                         "app_in_this_tenant": bool(app),
+                         "owners": risky,
+                         "non_admin_owners": [o["name"] for o in risky if not o["is_admin"]],
+                         "sp_credentials": _creds(sp), "app_credentials": app_creds})
+    paths = [f for f in findings if f["non_admin_owners"]]
+    return {"check": "privilege_escalation_paths",
+            "severity": "kritisch" if paths else ("mittel" if findings else "ok"),
+            "powerful_sps_checked": len(findings),
+            "escalation_paths": len(paths),
             "findings": findings}
 
 
@@ -127,7 +230,8 @@ def check_powerful_service_principals():
             "findings": findings}
 
 
-CHECKS = (check_legacy_auth, check_admins_without_mfa, check_powerful_service_principals)
+CHECKS = (check_legacy_auth, check_admins_without_mfa, check_powerful_service_principals,
+          check_privilege_escalation_paths)
 
 
 def run_all():
