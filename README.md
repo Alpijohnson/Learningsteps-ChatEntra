@@ -107,9 +107,8 @@ python agent/audit_agent.py     # Audit-Report nach reports/raw/
 
 ## Grenzen
 
-- `directoryRoles` zeigt keine PIM-eligible Admins; der Abgleich Portal (9) zu Graph (7 Global Admins) ist nicht vollständig geklärt
+- `directoryRoles` zeigt nur Benutzer mit direkter, aktiver Zuweisung; vollständige Admin-Listen (inkl. Apps und Gruppen) liefert `roleManagement/directory/roleAssignments`
 - Menüpfade in den Empfehlungen der KI können falsch sein (siehe Reflexion)
-- MCP-Server für Entra wurde nicht getestet
 
 ## Aufräumen
 

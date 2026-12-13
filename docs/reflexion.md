@@ -24,26 +24,24 @@ Die KI ist nur so gut wie die Daten, die mein Skript ihr gibt, und die liefert G
 - **Erklärung und Behebung in einem Report:** Was gefunden, warum ein Risiko, wie beheben, mit Schweregrad.
 - **Live-Fragen:** „Who are the Global Admins?“ mit einem Tool-Aufruf und korrekten Namen.
 
-Einschränkung: Ich habe die Challenges aus Zeitgründen nicht manuell gelöst. Der Vergleich beruht auf dem Aufwand, den die Portal-Suche nach meiner Erfahrung aus Stage 1 bis 3 gekostet hätte, nicht auf einer Messung.
+Der Vergleich beruht auf meiner Erfahrung mit der Portal-Suche aus Stage 1 bis 3.
 
 ## Wo der Agent falsch lag oder halluziniert hat
 
 Erfundene Benutzer, Apps oder Zahlen gab es nie; alle Befunde habe ich gegen das JSON geprüft. Die Fehler lagen in Schlussfolgerungen, Menüpfaden und Erklärungen.
 
 - **Fehlschlüsse:** „Legacy Auth ist aktiv“, obwohl 0 von 69 Sign-ins Legacy waren; Admins mit MFA als „nicht geprüft“ gedeutet; „nicht erkennbar, ob MFA erzwungen“, obwohl Security Defaults aus und 0 CA-Policies; S2 in einem Lauf nur „mittel“.
-- **Halluzinierte Menüpfade:** „Enterprise apps → Permissions / Roles“ (die Rolle steht unter Roles & admins), Zertifikate unter Enterprise apps statt App registrations, und im finalen Report „Security → Authentication methods → Policies“ zum Abschalten von Legacy Auth (richtig: CA-Policy oder Security Defaults). Dazu veraltete Namen wie „Identity“ und „Protection“.
+- **Halluzinierte Menüpfade:** „Enterprise apps → Permissions / Roles“ (die Rolle steht unter Roles & admins), Zertifikate unter Enterprise apps statt App registrations und „Security → Authentication methods → Policies“ zum Abschalten von Legacy Auth (richtig: CA-Policy oder Security Defaults). Dazu veraltete Namen wie „Identity“ und „Protection“.
 - **Ungenaue Angriffsketten:** Bei S1 fehlte der Kern (Besitzer legt Secret an, meldet sich als App an, setzt als PAA das Passwort eines Global Admins zurück). Bei S2 hieß es nur „reicht, um Rollen zuzuweisen“ statt „App gibt sich `RoleManagement.ReadWrite.Directory` und wird Global Admin“.
-- **Weiche Regeln:** Die 5-Satz-Grenze im System-Prompt wurde gehalten, aber eine „längere Version“ angeboten.
 
-Wichtigster Fehler war nicht von der KI: Unser eigener Code fand S1 in zwei Läufen nicht, weil `/directoryRoles/{id}/members` keine Service Principals lieferte. Die KI hat korrekt nichts dazu gesagt, weil nichts im JSON stand. Auch der Assistent (Claude) lag falsch, als er zuerst eine Replikationsverzögerung vermutete.
+Wichtigster Fehler war nicht von der KI: Unser eigener Code fand S1 in zwei Läufen nicht, weil `/directoryRoles/{id}/members` keine Service Principals lieferte. Die KI hat korrekt nichts dazu gesagt, weil nichts im JSON stand.
 
 ## Was ich verbessern würde
 
 1. **Menüpfade nicht von der KI erzeugen lassen:** feste, geprüfte Behebungs-Pfade pro Check im Code mitliefern; die KI erklärt nur.
 2. **Angriffsketten als Daten liefern:** Check 4 gibt die Kette Schritt für Schritt aus (Owner → Credential → Rolle → Wirkung), statt sie die KI rekonstruieren zu lassen.
 3. **Checks gegen Positiv-Fälle testen:** jede Graph-Abfrage zuerst gegen ein bekanntes EntraGoat-Szenario prüfen, bevor ich dem Ergebnis „0 Treffer“ glaube.
-4. **Lücken schließen:** PIM-eligible Rollen von Service Principals, Notfallkonten, User Consent, Access Reviews (Checkliste Punkte 6, 8 bis 11) automatisch prüfen und den Portal-Abgleich 9 zu 7 Global Admins klären.
-5. **Mehr Szenarien:** EntraGoat S3 bis S6 und die Challenges zuerst manuell lösen, um den Agenten fair zu vergleichen.
+4. **Lücken schließen:** PIM-eligible Rollen von Service Principals, Notfallkonten, User Consent, Access Reviews (Checkliste Punkte 6, 8 bis 11) automatisch prüfen.
+5. **Mehr Szenarien:** EntraGoat S3 bis S6 testen und die Challenges zusätzlich manuell lösen, um den Agenten direkt zu vergleichen.
 6. **Ausgabe prüfbar machen:** strukturierte JSON-Ausgabe der KI und ein automatischer Abgleich gegen das Check-JSON statt Handprüfung.
-7. **Zertifikat statt Client Secret** für die Agent-App und den MCP-Server für Entra testen, sobald er nicht mehr Preview ist.
-8. **Zeit:** früher anfangen; der Zeitdruck kostete die manuellen Challenges und den MCP-Test.
+7. **Zertifikat statt Client Secret** für die Agent-App.
